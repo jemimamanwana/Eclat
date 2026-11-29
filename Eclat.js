@@ -1,3 +1,27 @@
+// ---- Backend API -------------------------------------------------------
+// Set window.ECLAT_API_BASE (e.g. 'https://api.eclat.com') when the site is hosted
+// separately from the API, such as on GitHub Pages. Defaults to same origin.
+const ECLAT_API_BASE = window.ECLAT_API_BASE || '';
+
+async function postJSON(path, body) {
+    let res;
+    try {
+        res = await fetch(ECLAT_API_BASE + path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+    } catch {
+        throw new Error('We could not reach our servers. Please try again shortly.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const detail = data.details && data.details[0];
+        throw new Error(detail ? `Please check your ${detail.field}: ${detail.message}` : (data.error || 'Something went wrong.'));
+    }
+    return data;
+}
+
 // Preloader
 window.addEventListener('load', function() {
     const preloader = document.querySelector('.preloader');
@@ -185,16 +209,16 @@ privateAppointmentBtn.addEventListener('click', function(e) {
             <p>Our personal stylists will guide you through our collections in the privacy of our Paris atelier.</p>
             <form class="appointment-form">
                 <div class="form-group">
-                    <input type="text" placeholder="Full Name" required>
+                    <input type="text" name="name" placeholder="Full Name" autocomplete="name" minlength="2" maxlength="100" required>
                 </div>
                 <div class="form-group">
-                    <input type="email" placeholder="Email Address" required>
+                    <input type="email" name="email" placeholder="Email Address" autocomplete="email" maxlength="254" required>
                 </div>
                 <div class="form-group">
-                    <input type="tel" placeholder="Phone Number" required>
+                    <input type="tel" name="phone" placeholder="Phone Number" autocomplete="tel" maxlength="30" required>
                 </div>
                 <div class="form-group">
-                    <select required>
+                    <select name="location" required>
                         <option value="" disabled selected>Preferred Location</option>
                         <option value="paris">Paris</option>
                         <option value="london">London</option>
@@ -204,8 +228,10 @@ privateAppointmentBtn.addEventListener('click', function(e) {
                     </select>
                 </div>
                 <div class="form-group">
-                    <textarea placeholder="Special Requests (Optional)"></textarea>
+                    <textarea name="message" placeholder="Special Requests (Optional)" maxlength="2000"></textarea>
                 </div>
+                <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+                <p class="form-error" role="alert" style="color:#b3261e;font-size:1.3rem;margin-bottom:1.5rem"></p>
                 <button type="submit">Submit Request</button>
             </form>
         </div>
@@ -349,12 +375,14 @@ privateAppointmentBtn.addEventListener('click', function(e) {
     form.addEventListener('submit', function(e) {
         e.preventDefault();
         
-        // Simulate form submission
         const submitBtn = form.querySelector('button');
+        const errorEl = form.querySelector('.form-error');
+        errorEl.textContent = '';
         submitBtn.textContent = 'Sending...';
         submitBtn.disabled = true;
-        
-        setTimeout(() => {
+
+        postJSON('/api/appointments', Object.fromEntries(new FormData(form)))
+        .then(() => {
             submitBtn.textContent = 'Request Sent';
             submitBtn.style.backgroundColor = 'var(--gray)';
             
@@ -408,7 +436,12 @@ privateAppointmentBtn.addEventListener('click', function(e) {
                 
                 document.head.appendChild(successStyle);
             }, 1500);
-        }, 1500);
+        })
+        .catch((err) => {
+            errorEl.textContent = err.message;
+            submitBtn.textContent = 'Submit Request';
+            submitBtn.disabled = false;
+        });
     });
 });
 
@@ -426,9 +459,34 @@ materialCards.forEach(card => {
     });
 });
 
-// Newsletter Form Animation
+// Newsletter Form
 const newsletterForm = document.querySelector('.newsletter-form');
 const newsletterInput = newsletterForm.querySelector('input');
+
+newsletterForm.addEventListener('submit', function(e) {
+    e.preventDefault();
+    const button = newsletterForm.querySelector('button');
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = 'Subscribing...';
+    postJSON('/api/newsletter', { email: newsletterInput.value })
+        .then(() => {
+            newsletterInput.value = '';
+            button.textContent = 'Merci ✓';
+        })
+        .catch((err) => {
+            button.textContent = 'Try again';
+            newsletterInput.setCustomValidity(err.message);
+            newsletterInput.reportValidity();
+            newsletterInput.addEventListener('input', () => newsletterInput.setCustomValidity(''), { once: true });
+        })
+        .finally(() => {
+            setTimeout(() => {
+                button.innerHTML = original;
+                button.disabled = false;
+            }, 3000);
+        });
+});
 
 newsletterInput.addEventListener('focus', function() {
     newsletterForm.style.borderBottomColor = 'var(--gold)';
